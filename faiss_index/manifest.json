@@ -1,0 +1,21 @@
+{
+    "documents": {
+        "fictional_employee_policies.pdf": {
+            "hash": "cb4c2089d9e7a18190aae971d9eeb919bd6631d689a782974f8ea9cd0cc91fb9",
+            "chunk_ids": [
+                "59175ef9-64ff-4427-bda6-73072785d5ea",
+                "d874119c-7356-4ffe-9bbb-25c57b50ff74",
+                "fd807701-244b-42e7-bbaa-05adc7968ffe",
+                "8d9a299f-6577-4836-9ca5-1aaff24009af",
+                "37c3d192-019e-4ce3-ac51-6c846a4a2ffd",
+                "37504feb-865d-4527-950b-8cf20761f645",
+                "c56b16b5-6a35-4e6a-8cff-caa4b0d49484",
+                "1c8b855b-ef68-4eab-b1ef-c0517f62d6e6",
+                "88b3b9ef-4c6f-405d-b106-4f1ccc34165a",
+                "9a63c495-3906-4f9b-945f-6f00fb34e96b",
+                "27ea1a3b-79d8-40da-9e3b-7c8a7cd4a302",
+                "fd65674b-3318-42ca-99b5-d1e896442656"
+            ]
+        }
+    }
+}

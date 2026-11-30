@@ -1,28 +1,24 @@
 # Twilio Outbound Calling
 
-## Overview
+## 1. Project Title & Description
 
-The `outbound.py` file initiates outbound phone calls using the Twilio REST API.
+This project implements outbound phone calling using the **Twilio REST API**, integrated with a **FastAPI WebSocket server**. It initiates calls, connects answered calls to the server through a WebSocket using a public Dev Tunnel, and receives Twilio media events. Currently, incoming audio chunks are received and logged; AI speech processing and responses are not implemented yet.
 
-It connects to your Twilio account using credentials stored in the `.env` file. When a call is initiated, Twilio calls the recipient and executes the provided TwiML instructions to establish a WebSocket connection with the FastAPI server.
+## 2. Prerequisites & Installation
 
-## How It Works
+**Requirements:**
+- Python
+- Twilio account and phone number
+- VS Code Dev Tunnels
+- Twilio Account SID and Auth Token
 
-1. Loads Twilio credentials from `.env`.
-2. Initializes the Twilio client using Account SID and Auth Token.
-3. Calls `client.calls.create()` with:
-   - Recipient phone number (`to`)
-   - Twilio phone number (`from_`)
-   - TwiML instructions
-4. Twilio initiates the outbound call.
-5. When the recipient answers, Twilio connects to the FastAPI WebSocket endpoint.
-6. The WebSocket receives audio events (`connected`, `start`, `media`, and `stop`).
+**Install dependencies:**
 
-Currently, the WebSocket receives and logs incoming audio chunks. AI speech processing and audio responses are not implemented yet.
+```bash
+pip install twilio fastapi uvicorn python-dotenv
+```
 
-## Environment Variables
-
-Create a `.env` file in the project root:
+**Configure environment variables** in a `.env` file in the project root:
 
 ```env
 TWILIO_ACCOUNT_SID=your_account_sid
@@ -33,38 +29,30 @@ APP_HOST=0.0.0.0
 APP_PORT=8000
 ```
 
-## How to Run
+## 3. Basic Usage
 
-**1. Install dependencies**
-
-```bash
-pip install twilio fastapi uvicorn python-dotenv
-```
-
-**2. Start the FastAPI server**
-
-Open Terminal 1:
+**Step 1: Start the FastAPI server**
 
 ```bash
 uvicorn app.main:application --host 0.0.0.0 --port 8000 --reload
 ```
 
-**3. Start the VS Code Dev Tunnel**
+**Step 2: Start a VS Code Dev Tunnel**
 
-Make sure port `8000` is publicly accessible and the tunnel remains active.
+Expose port `8000` publicly and keep the tunnel active.
 
-**4. Configure the WebSocket URL in `outbound.py`**
+**Step 3: Configure the WebSocket URL in `outbound.py`**
 
 ```text
 wss://YOUR-TUNNEL-URL/twilio/media
 ```
 
-**5. Initiate the outbound call**
+**Step 4: Initiate an outbound call**
 
-Open Terminal 2:
+Open another terminal and run:
 
 ```bash
 python outbound.py
 ```
 
-The recipient's phone should ring.
+Twilio initiates the call. Once answered, it connects to the FastAPI WebSocket endpoint and sends media events (`connected`, `start`, `media`, and `stop`).

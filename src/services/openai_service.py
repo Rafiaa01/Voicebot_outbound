@@ -1,6 +1,7 @@
 import os
 
 from dotenv import load_dotenv
+
 from src.auth.client import client
 from src.prompt.assistant_prompt import EMPLOYEE_POLICY_ASSISTANT_PROMPT
 

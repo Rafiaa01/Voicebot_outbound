@@ -1,28 +1,23 @@
 from dotenv import load_dotenv
 from langchain_core.output_parsers import StrOutputParser
-from langchain_core.prompts import ChatPromptTemplate
+from langchain_core.prompts import ChatPromptTemplate, MessagesPlaceholder
 from langchain_openai import ChatOpenAI
+
+from src.prompt.system_prompt import SYSTEM_PROMPT
 
 load_dotenv()
 
-llm = ChatOpenAI(model="gpt-4o-mini", temperature=0 , streaming=True)
+# Short spoken answers: fewer tokens to generate and less audio to synthesize.
+llm = ChatOpenAI(model="gpt-4o-mini", temperature=0, streaming=True, max_tokens=200)
 
-prompt = ChatPromptTemplate.from_template(
-    """
-You are an assistant answering questions about an employee policy handbook.
 
-Answer the question using only the context provided.
-If the answer is not in the context, say:
-"I could not find this information in the employee policy document."
 
-Context:
-{context}
-
-Question:
-{question}
-
-Answer:
-"""
+prompt = ChatPromptTemplate.from_messages(
+    [
+        ("system", SYSTEM_PROMPT),
+        MessagesPlaceholder("history", optional=True),
+        ("human", "{question}"),
+    ]
 )
 
 
