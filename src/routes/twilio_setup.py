@@ -53,7 +53,6 @@ DEEPGRAM_OPTIONS = {
     ],
 }
 
-
 @router.post("/voice")
 async def voice(request: Request):
     form = await request.form()
@@ -72,7 +71,6 @@ async def voice(request: Request):
     </Response>"""
 
     return Response(content=twiml, media_type="application/xml")
-
 
 @router.post("/call-status")
 async def call_status(request: Request):

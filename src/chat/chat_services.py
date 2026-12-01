@@ -169,4 +169,7 @@ async def stream_chat_with_history(session_id: str, message: str):
         "history": history,
         "retrieved_chunks": chunks,
         "end_call": intent == "goodbye",
-    }
+    }   
+    
+    
+    

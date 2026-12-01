@@ -131,34 +131,41 @@ def check_tunnel() -> None:
         )
 
 
+
 def place_call(client: Client, recipient: str) -> str | None:
     log.info("---- 4. Placing the call ----")
-    twiml = f"""<Response>
-    <Say>Connecting you to the voice bot.</Say>
-    <Connect>
-        <Stream url="{STREAM_URL}" />
-    </Connect>
-</Response>"""
+
+    voice_url = f"https://{PUBLIC_HOST}/twilio/voice"
+
     try:
         call = client.calls.create(
             to=recipient,
             from_=TWILIO_NUMBER,
-            twiml=twiml,
+            url=voice_url,
+            method="POST",
             status_callback=STATUS_URL,
-            status_callback_event=["initiated", "ringing", "answered", "completed"],
+            status_callback_event=[
+                "initiated",
+                "ringing",
+                "answered",
+                "completed",
+            ],
             status_callback_method="POST",
             time_limit=120,
-            # Answering Machine Detection
-            machine_detection="Enable",
         )
+
     except TwilioRestException as e:
         log.error("Twilio REFUSED to create the call")
-        log.error("  HTTP status : %s", e.status)
-        log.error("  Error code  : %s", e.code)
-        log.error("  Message     : %s", e.msg)
-        log.error("  Details     : %s", e.more_info)
+        log.error("HTTP status: %s", e.status)
+        log.error("Error code: %s", e.code)
+        log.error("Message: %s", e.msg)
+        log.error("Details: %s", e.more_info)
         return None
+
     log.info("Call created: SID=%s, status=%s", call.sid, call.status)
+    log.info("Voice webhook: %s", voice_url)
+    log.info("Media WebSocket: %s", STREAM_URL)
+
     return call.sid
 
 

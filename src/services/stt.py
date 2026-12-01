@@ -209,7 +209,8 @@ async def _warm() -> None:
         except Exception:
             logger.warning("[TTS] Could not pre-generate: %s", sentence, exc_info=True)
 
-    await asyncio.gather(*(one(s) for s in sentences))
+    for s in sentences:  # one at a time: plan allows max 4 concurrent requests
+        await one(s)
     logger.info("[TTS] Cache warmed with %d phrases", len(_tts_cache))
 
 
@@ -419,3 +420,4 @@ def register_transcription_events(connection, websocket, stream_info):
         EventType.CLOSE,
         lambda _: logger.info("[DEEPGRAM] Disconnected"),
     )
+    
