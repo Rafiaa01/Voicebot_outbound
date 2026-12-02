@@ -7,6 +7,8 @@ from contextlib import asynccontextmanager
 from dotenv import load_dotenv
 from fastapi import FastAPI, Request
 
+from src.services.stt import warm_tts_cache
+
 load_dotenv()
 
 logging.basicConfig(
@@ -52,7 +54,18 @@ async def lifespan(app: FastAPI):
         "Total application startup operations: %.4f seconds",
         time.perf_counter() - start
     )
+    # Pre-generate common TTS phrases once during server startup
+    cache_start = time.perf_counter()
 
+    log.info("[TTS] Starting phrase cache warm-up")
+
+    warm_task = warm_tts_cache()
+    await warm_task
+    
+    log.info(
+        "[TTS] Phrase cache warm-up completed in %.3f ms",
+        (time.perf_counter() - cache_start) * 1000,
+    )
     yield
 
     log.info("Application shutting down")

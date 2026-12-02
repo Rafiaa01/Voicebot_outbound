@@ -1,3 +1,7 @@
+
+import asyncio
+import logging
+import time
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -17,6 +21,8 @@ from src.rag.ingestion.manifest_manager import (
 
 load_dotenv()
 
+logger = logging.getLogger(__name__)
+
 BASE_DIR = Path(__file__).resolve().parents[2]
 
 DATA_DIR = BASE_DIR / "src" / "data"
@@ -24,6 +30,46 @@ FAISS_DIR = BASE_DIR / "faiss_index"
 MANIFEST_PATH = FAISS_DIR / "manifest.json"
 
 embeddings = OpenAIEmbeddings(model="text-embedding-3-small")
+
+
+class TimedFAISSRetriever:
+    """Retrieve documents while measuring embedding and FAISS search latency."""
+
+    def __init__(self, vector_store: FAISS, k: int = 3):
+        self.vector_store = vector_store
+        self.k = k
+
+    async def ainvoke(self, query: str):
+        # Measure OpenAI query embedding time.
+        embedding_start = time.perf_counter()
+
+        query_embedding = await embeddings.aembed_query(query)
+
+        embedding_ms = (time.perf_counter() - embedding_start) * 1000
+
+        # Measure local FAISS search time.
+        search_start = time.perf_counter()
+
+        results = await asyncio.to_thread(
+            self.vector_store.similarity_search_with_score_by_vector,
+            query_embedding,
+            k=self.k,
+        )
+
+        search_ms = (time.perf_counter() - search_start) * 1000
+
+        documents = [document for document, score in results]
+
+        logger.info(
+            "[retrieval] Query embedding: %.2f ms | FAISS search: %.2f ms | "
+            "Total: %.2f ms | Retrieved chunks: %d",
+            embedding_ms,
+            search_ms,
+            embedding_ms + search_ms,
+            len(documents),
+        )
+
+        return documents
 
 
 def create_vector_store():
@@ -125,8 +171,4 @@ def create_vector_store():
 
     print("Total indexed chunks:", vector_store.index.ntotal)
 
-    # Return the retriever expected by the existing RAG pipeline.
-    return vector_store.as_retriever(
-        search_type="similarity",
-        search_kwargs={"k": 3},
-    )
+    return TimedFAISSRetriever(vector_store, k=3)

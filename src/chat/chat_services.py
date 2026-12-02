@@ -3,7 +3,6 @@ import logging
 import re
 import time
 
-from src.chat.intent_classifier import classify_intent
 from src.chat.session_manager import get_session, update_session
 from src.prompt.system_prompt import BOT_NAME
 from src.rag.answer_retrieval import create_rag_chain, format_docs
@@ -12,76 +11,122 @@ from src.rag.vector_store import create_vector_store
 logger = logging.getLogger(__name__)
 
 
-# Initialize vector store
-start = time.perf_counter()
+# ---------------------------------------------------------------------------
 # Initialize RAG components once
+# ---------------------------------------------------------------------------
+
+start = time.perf_counter()
 retriever = create_vector_store()
 
 logger.info(
-    "Vector store initialization: %.2f seconds",
-    time.perf_counter() - start
+    "[STARTUP TIMING] Vector store initialization: %.3f ms",
+    (time.perf_counter() - start) * 1000,
 )
 
-# Initialize RAG chain
 start = time.perf_counter()
-
 rag_chain = create_rag_chain()
 
-
 logger.info(
-    "RAG chain initialization: %.2f seconds",
-    time.perf_counter() - start
+    "[STARTUP TIMING] RAG chain initialization: %.3f ms",
+    (time.perf_counter() - start) * 1000,
 )
 
-GREETING_REPLY = f"Yes, I can hear you! This is {BOT_NAME} from HR. How can I help you today?"
+
+GREETING_REPLY = f"Hi, my name is {BOT_NAME}. How may I assist you today?"
+
 GOODBYE_REPLY = "Alright, it was nice talking to you. Take care, bye!"
 
-# How many previous exchanges (user + bot) the LLM sees, so it understands
-# answers to its own follow-up questions.
+
+# Number of previous exchanges (user + bot) the LLM sees.
 HISTORY_TURNS = 3
 
 
 def build_search_query(message: str, history: list[dict]) -> str:
-    """Short replies ("sick leave", "for interns") get the previous question
-    added so retrieval still finds the right policy section."""
+    """Add the previous question to short follow-up messages."""
     if len(message.split()) <= 6:
         last_user = next(
-            (m["content"] for m in reversed(history) if m["role"] == "user"), None
+            (m["content"] for m in reversed(history) if m["role"] == "user"),
+            None,
         )
         if last_user:
             return f"{last_user} {message}"
+
     return message
 
+
+
 # ---------------------------------------------------------------------------
-# Fast path: obvious greetings / goodbyes are answered with zero API calls.
-# Only messages made up *entirely* of these words count, so
-# "Hi, how many sick leaves do I get?" still goes to the LLM.
+# Fast local greeting / goodbye detection
 # ---------------------------------------------------------------------------
-# A greeting must contain at least one trigger word; filler words like
-# "you" or "me" alone never count.
-_GREETING_TRIGGERS = {
-    "hi", "hello", "hey", "hii", "salam", "assalam", "assalamualaikum",
-    "aoa", "hear", "morning", "afternoon", "evening",
+
+_GREETING_PHRASES = {
+    "hi",
+    "hii",
+    "hello",
+    "hey",
+    "good morning",
+    "good afternoon",
+    "good evening",
+    "salam",
+    "assalam",
+    "assalamualaikum",
+    "aoa",
+    "can you hear me",
+    "hello can you hear me",
 }
-_GREETING_WORDS = _GREETING_TRIGGERS | {
-    "alaikum", "good", "can", "you", "me", "are", "there", "is", "anyone",
-}
-_GOODBYE_TRIGGERS = {"bye", "goodbye", "hafiz"}
-_GOODBYE_WORDS = _GOODBYE_TRIGGERS | {
-    "ok", "okay", "thanks", "thank", "you", "that", "s", "all", "allah",
-    "khuda", "good", "see", "ya", "later",
+
+_GOODBYE_PHRASES = {
+    "bye",
+    "goodbye",
+    "bye bye",
+    "see you",
+    "see you later",
+    "take care",
+    "hafiz",
+
+    "thanks",
+    "thank you",
+    "thank you so much",
+    "thanks a lot",
+    "many thanks",
+    "no thanks",
+    "no thank you",
+    "okay thanks",
+    "ok thanks",
+    "okay thank you",
+    "ok thank you",
+    "okay thank you so much",
+
+    "thats all",
+    "thats enough",
+    "its enough",
+    "that is enough",
+    "that is all",
+    "its all",
+    "thats it",
+    "no thats all",
+    "no thank you thats all",
+    "thanks thats enough",
+    "thank you thats enough",
 }
 
 
 def quick_intent(message: str) -> str | None:
-    words = re.sub(r"[^a-z\s]", " ", message.lower()).split()
-    if not words or len(words) > 8:
+    """Detect simple greetings and farewell phrases locally."""
+
+    normalized = message.lower().replace("'", "")
+    normalized = re.sub(r"[^a-z0-9\s]", " ", normalized)
+    normalized = " ".join(normalized.split())
+
+    if not normalized:
         return None
-    word_set = set(words)
-    if word_set & _GOODBYE_TRIGGERS and word_set <= _GOODBYE_WORDS:
+
+    if normalized in _GOODBYE_PHRASES:
         return "goodbye"
-    if word_set & _GREETING_TRIGGERS and word_set <= _GREETING_WORDS:
+
+    if normalized in _GREETING_PHRASES:
         return "greeting"
+
     return None
 
 
@@ -91,77 +136,152 @@ def _swallow(task: asyncio.Task) -> None:
         task.exception()
 
 
+# ---------------------------------------------------------------------------
+# Stream chat response with conversation history and latency measurements
+# ---------------------------------------------------------------------------
+
+
 async def stream_chat_with_history(session_id: str, message: str):
 
-    # 1. Session lookup is local and fast; we need the history for context.
+    total_start = time.perf_counter()
+
+    logger.info("[CHAT] Processing started")
+
+    # Retrieve session
+    session_start = time.perf_counter()
+
     session = await asyncio.to_thread(get_session, session_id)
+
+    logger.info(
+        "[TIMING] Session retrieval: %.3f ms",
+        (time.perf_counter() - session_start) * 1000,
+    )
 
     if session is None:
         raise ValueError("Session not found. Create a session first.")
 
     history = session["history"]
 
-    # 2. Fast path first, otherwise run intent + retrieval concurrently.
+    # Fast local greeting / goodbye detection
+    intent_start = time.perf_counter()
+
     intent = quick_intent(message)
-    intent_task = None
-    retrieval_task = None
 
-    if intent is None:
-        intent_task = asyncio.create_task(classify_intent(message))
-        # Speculatively embed + search while the intent call is in flight.
-        retrieval_task = asyncio.create_task(
-            retriever.ainvoke(build_search_query(message, history))
-        )
-        retrieval_task.add_done_callback(_swallow)
-        intent = await intent_task
-
-    logger.info("[INTENT] Message: %s | Intent: %s", message, intent)
+    logger.info(
+        "[INTENT] Message: %s | Intent: %s | Detection time: %.3f ms",
+        message,
+        intent,
+        (time.perf_counter() - intent_start) * 1000,
+    )
 
     retrieved_chunks = []
 
-    # 3. Greeting / goodbye: canned replies, discard the speculative retrieval
-    if intent in ("greeting", "goodbye"):
-        if retrieval_task is not None:
-            retrieval_task.cancel()
+    # -----------------------------------------------------------------------
+    # Handle greetings and goodbyes locally
+    # -----------------------------------------------------------------------
 
+    if intent in ("greeting", "goodbye"):
         answer = GREETING_REPLY if intent == "greeting" else GOODBYE_REPLY
+
         yield {"type": "text", "content": answer}
 
-    # 4. Everything else goes to the LLM, including "unrelated": the prompt
-    #  decides whether to answer, ask a follow-up question, or redirect.
     else:
-        if retrieval_task is None:
-            retrieved_chunks = await retriever.ainvoke(build_search_query(message, history))
-        else:
-            retrieved_chunks = await retrieval_task
+        # -------------------------------------------------------------------
+        # RAG retrieval timing
+        # -------------------------------------------------------------------
+
+        retrieval_start = time.perf_counter()
+
+        search_query = build_search_query(message, history)
+
+        logger.info("[RAG] Retrieval started")
+
+        retrieved_chunks = await retriever.ainvoke(search_query)
+
+        retrieval_duration = (time.perf_counter() - retrieval_start) * 1000
+
+        logger.info(
+            "[TIMING] Retrieval completed: %.3f ms | Retrieved chunks: %d",
+            retrieval_duration,
+            len(retrieved_chunks),
+        )
 
         context = format_docs(retrieved_chunks)
-        recent_history = [(m["role"], m["content"]) for m in history[-HISTORY_TURNS * 2 :]]
+
+        recent_history = [
+            (m["role"], m["content"]) for m in history[-HISTORY_TURNS * 2 :]
+        ]
 
         answer = ""
+
+        # -------------------------------------------------------------------
+        # LLM first chunk timing
+        # -------------------------------------------------------------------
+
+        llm_start = time.perf_counter()
+        first_chunk = True
+
+        logger.info("[LLM] Streaming started")
+
         async for chunk in rag_chain.astream(
-            {"context": context, "question": message, "history": recent_history}
+            {
+                "context": context,
+                "question": message,
+                "history": recent_history,
+            }
         ):
+            if first_chunk:
+                first_chunk_duration = (time.perf_counter() - llm_start) * 1000
+
+                logger.info(
+                    "[TIMING] First LLM chunk received: %.3f ms",
+                    first_chunk_duration,
+                )
+
+                first_chunk = False
+
             answer += chunk
+
             yield {"type": "text", "content": chunk}
 
-    # 4. Update history without blocking the caller
+        logger.info("[LLM] Streaming completed")
+
+    # -----------------------------------------------------------------------
+    # Update conversation history
+    # -----------------------------------------------------------------------
+
     history.append({"role": "user", "content": message})
     history.append({"role": "assistant", "content": answer})
 
     asyncio.create_task(asyncio.to_thread(update_session, session_id, history))
 
-    # 5. Format retrieved chunks
+    # -----------------------------------------------------------------------
+    # Format retrieved chunks
+    # -----------------------------------------------------------------------
+
     chunks = [
         {
             "content": doc.page_content,
             "source": doc.metadata.get("source", "Unknown"),
-            "page": doc.metadata.get("page_number", doc.metadata.get("page", 0) + 1),
+            "page": doc.metadata.get(
+                "page_number",
+                doc.metadata.get("page", 0) + 1,
+            ),
         }
         for doc in retrieved_chunks
     ]
 
-    # 6. Send final metadata
+    # -----------------------------------------------------------------------
+    # Total chat processing time
+    # -----------------------------------------------------------------------
+
+    total_duration = (time.perf_counter() - total_start) * 1000
+
+    logger.info(
+        "[TIMING] Total chat processing: %.3f ms",
+        total_duration,
+    )
+
     yield {
         "type": "metadata",
         "session_id": session_id,
@@ -169,7 +289,4 @@ async def stream_chat_with_history(session_id: str, message: str):
         "history": history,
         "retrieved_chunks": chunks,
         "end_call": intent == "goodbye",
-    }   
-    
-    
-    
+    }

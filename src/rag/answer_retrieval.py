@@ -8,7 +8,7 @@ from src.prompt.system_prompt import SYSTEM_PROMPT
 load_dotenv()
 
 # Short spoken answers: fewer tokens to generate and less audio to synthesize.
-llm = ChatOpenAI(model="gpt-4o-mini", temperature=0, streaming=True, max_tokens=200)
+llm = ChatOpenAI(model="gpt-4.1-nano-2025-04-14", temperature=0, streaming=True, max_tokens=200)
 
 
 
